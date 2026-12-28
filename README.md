@@ -59,12 +59,12 @@ Options:
 - Additional dependency:
   * [libfabric](https://github.com/ofiwg/libfabric) minimum version 1.11.0
 
-## Option: The FUSE presentation
+## Option: Storage through FUSE
 
 Present MCS storage content as a filesystem.
 
-- `MCS_FUSE`: ON, OFF
-- Default: `MCS_FUSE=OFF`
+- `MCS_FUSE_STORAGE`: ON, OFF
+- Default: `-DMCS_FUSE_STORAGE=OFF`
 - Additional dependency:
   * [libfuse3](https://github.com/libfuse/libfuse) version 3.18.3
 - Additional runtime dependency:
@@ -108,7 +108,7 @@ Build the optional `mcs_tiered_storage_provider_fuse` executable.
 
 - `MCS_TIERED_STORAGE_PROVIDER_FUSE`: ON, OFF
 - Default: `-DMCS_TIERED_STORAGE_PROVIDER_FUSE=OFF`
-- Requires `MCS_TIERED_STORAGE=ON` and `MCS_FUSE=ON`.
+- Requires `MCS_TIERED_STORAGE=ON` and `MCS_FUSE_STORAGE=ON`.
 
 ## Option: Runtime Installation:
 
@@ -163,7 +163,7 @@ Components details:
 
 Please see the individual README files for details about the components.
 
-- [fuse/bin/README.md](share/doc/mcs/fuse/bin/README.md)
+- [fuse_storage/bin/README.md](share/doc/mcs/fuse_storage/bin/README.md)
 - [core/README.md](share/doc/mcs/core/README.md)
 - [share_service/README.md](share/doc/mcs/share_service/README.md)
 - [block_device/README.md](share/doc/mcs/block_device/README.md)

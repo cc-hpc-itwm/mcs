@@ -1,3 +1,9 @@
+# v0.10.1
+
+## Cleanup and Fixes
+
+- README: fix FUSE storage option and documentation link
+
 # v0.10
 
 ## Feature
