@@ -1,7 +1,7 @@
-# Copyright (C) 2023-2025 Fraunhofer ITWM
+# Copyright (C) 2023-2026 Fraunhofer ITWM
 # License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
 
-target_sources (mcs_testing_core
+target_sources (mcs_testing
   PRIVATE operator==/storage/implementation/Files/Prefix.cpp
   PRIVATE operator==/storage/implementation/SHMEM/Prefix.cpp
   PRIVATE operator==/storage/implementation/Virtual/Parameter/Create.cpp
@@ -29,18 +29,17 @@ target_sources (mcs_testing_core
   PRIVATE storage/implementation/SHMEM.cpp
   PRIVATE storage/implementation/Virtual.cpp
 )
-target_link_libraries (mcs_testing_core
-  PRIVATE fmt
-)
-target_compile_definitions (mcs_testing_core
-  PRIVATE -DTESTING_MCS_CORE_STORAGE_IMPLEMENT_C_API_FILES="$<TARGET_FILE:mcs_testing_core_storage_implement_c_api_Files>"
-  PRIVATE -DTESTING_MCS_CORE_STORAGE_IMPLEMENT_C_API_HEAP="$<TARGET_FILE:mcs_testing_core_storage_implement_c_api_Heap>"
-  PRIVATE -DTESTING_MCS_CORE_STORAGE_IMPLEMENT_C_API_SHMEM="$<TARGET_FILE:mcs_testing_core_storage_implement_c_api_SHMEM>"
-)
-add_dependencies (mcs_testing_core
-  mcs_testing_core_storage_implement_c_api_Files
-  mcs_testing_core_storage_implement_c_api_Heap
-  mcs_testing_core_storage_implement_c_api_SHMEM
-)
 
 add_subdirectory (storage/implementation/implement_C_API)
+
+foreach (implementation IN ITEMS Files Heap SHMEM)
+  string (TOUPPER "${implementation}" upper)
+  set (plugin "mcs_testing_core_storage_implement_c_api_${implementation}")
+  set_property (SOURCE
+    "${CMAKE_CURRENT_SOURCE_DIR}/storage/implementation/Virtual.cpp"
+    TARGET_DIRECTORY mcs_testing
+    APPEND PROPERTY COMPILE_DEFINITIONS
+    "TESTING_MCS_CORE_STORAGE_IMPLEMENT_C_API_${upper}=\"$<TARGET_FILE:${plugin}>\""
+  )
+  add_dependencies (mcs_testing "${plugin}")
+endforeach()

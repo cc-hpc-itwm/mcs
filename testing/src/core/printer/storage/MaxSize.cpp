@@ -1,10 +1,15 @@
-// Copyright (C) 2023-2025 Fraunhofer ITWM
+// Copyright (C) 2023-2026 Fraunhofer ITWM
 // License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
 
+#include <fmt/format.h>
 #include <mcs/testing/core/printer/storage/MaxSize.hpp>
-#include <mcs/testing/printer/define/via_fmt.hpp>
+#include <ostream>
+#include <string>
 
 namespace mcs::core::storage
 {
-  MCS_TESTING_PRINTER_DEFINE_VIA_FMT (MaxSize);
+  auto PrintTo (MaxSize const& value, std::ostream* stream) -> void
+  {
+    *stream << fmt::format ("{}", value);
+  }
 }

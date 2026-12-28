@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+set -euo pipefail
+trap 'status=$?; printf "Filesystem help check failed at line %s (%s): %s\n\
+Help output:\n%s\n" "$LINENO" "$status" "$BASH_COMMAND" "${help-}" >&2' ERR
+
+FILESYSTEM="${1}"
+
+help="$("${FILESYSTEM}" --help)"
+grep -q "'Vector'" <<< "${help}"
+grep -q "'Realloc'" <<< "${help}"
+grep -q "'Storage'" <<< "${help}"
+grep -q "Vector:" <<< "${help}"
+grep -q "Realloc:" <<< "${help}"
+grep -q "Storage with Files:" <<< "${help}"
+grep -q "Storage with Heap:" <<< "${help}"
+grep -q "Storage with SHMEM:" <<< "${help}"
+grep -q "Storage with Virtual:" <<< "${help}"
+grep -q -- "--mcs-daemon-foreground" <<< "${help}"
+grep -q "Daemonizes by default" <<< "${help}"
+grep -q -- "--mountpoint MOUNTPOINT" <<< "${help}"
+grep -q -- "--backing BACKING --control-path CONTROL_PATH" <<< "${help}"
+grep -q -- "--mcs-backing-poll-milliseconds" <<< "${help}"
+grep -q -- "--mcs-transfer-buffer-bytes" <<< "${help}"
+grep -q -- "--mcs-export-worker-count" <<< "${help}"
+grep -q -- "--mcs-export-queue-capacity" <<< "${help}"
+grep -q -- "--mcs-import-worker-count" <<< "${help}"
+grep -q -- "--mcs-import-queue-capacity" <<< "${help}"
+awk 'length > 75 || /;/ { exit 1 }' <<< "${help}"
+
+temporary="$(mktemp -d /tmp/MCSTieredParser.XXXXXX)"
+trap 'rmdir "${temporary}"' EXIT
+
+check_option_value()
+{
+  local option="${1}"
+  local value="${2}"
+  local expected="${3}"
+  local output
+  if output="$(timeout -k 2 5 \
+    "${FILESYSTEM}" --mcs-daemon-foreground --content Unknown \
+      --mountpoint "${temporary}/mount" \
+      --backing "${temporary}/backing" \
+      --control-path "${temporary}/control" \
+      "${option}" "${value}" 2>&1)"
+  then
+    printf 'filesystem unexpectedly accepted %s=%s\n' \
+      "${option}" "${value}" >&2
+    exit 1
+  fi
+  if ! grep -Fq -- "${expected}" <<< "${output}"
+  then
+    printf 'unexpected diagnostic for %s=%s:\n%s\n' \
+      "${option}" "${value}" "${output}" >&2
+    exit 1
+  fi
+}
+
+for option in \
+  --mcs-backing-poll-milliseconds \
+  --mcs-transfer-buffer-bytes \
+  --mcs-export-worker-count \
+  --mcs-export-queue-capacity \
+  --mcs-import-worker-count \
+  --mcs-import-queue-capacity
+do
+  for value in 1 0007 ' 1' $'\t1'
+  do
+    check_option_value "${option}" "${value}" \
+      'expected --content Vector, Realloc, or Storage'
+  done
+  for value in \
+    '' 0 -0 -1 +1 '1 ' 1ms 0x10 \
+    18446744073709551616 999999999999999999999999999999
+  do
+    case "${option}:${value}" in
+      --mcs-backing-poll-milliseconds:0| \
+      --mcs-backing-poll-milliseconds:-0| \
+      --mcs-backing-poll-milliseconds:-1)
+        expected='backing poll interval must be positive'
+        ;;
+      --mcs-transfer-buffer-bytes:0)
+        expected='transfer buffer size must be positive'
+        ;;
+      --mcs-*-worker-count:0)
+        expected='work queue thread count must be positive'
+        ;;
+      --mcs-*-queue-capacity:0)
+        expected='work queue maximum queued elements must be positive'
+        ;;
+      *)
+        expected="${option} requires a positive integer"
+        ;;
+    esac
+    check_option_value "${option}" "${value}" "${expected}"
+  done
+done
+
+check_option_value --mcs-backing-poll-milliseconds 9223372036854775808 \
+  '--mcs-backing-poll-milliseconds requires a positive integer'
+
+if output="$(timeout -k 2 5 \
+  "${FILESYSTEM}" --content Unknown \
+    --mountpoint "${temporary}/mount" \
+    --backing "${temporary}/backing" \
+    --control-path "${temporary}/control" \
+    '[[FUSE' '[[INNER' -f -d 'INNER]]' 'FUSE]]' 2>&1)"
+then
+  printf 'filesystem unexpectedly accepted unknown content\n' >&2
+  exit 1
+fi
+if ! grep -Fq 'daemonize: startup failed:' <<< "${output}"
+then
+  printf 'nested FUSE flags unexpectedly selected foreground mode:\n%s\n' \
+    "${output}" >&2
+  exit 1
+fi
+
+test ! -e "${temporary}/mount"
+test ! -e "${temporary}/backing"
+test ! -e "${temporary}/control"

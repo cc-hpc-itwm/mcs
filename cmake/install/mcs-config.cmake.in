@@ -1,0 +1,27 @@
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+@PACKAGE_INIT@
+
+include (CMakeFindDependencyMacro)
+@MCS_PACKAGE_DEPENDENCIES@
+include ("${CMAKE_CURRENT_LIST_DIR}/mcs-targets.cmake")
+
+set (mcs_fuse_storage_FOUND @MCS_FUSE_STORAGE@)
+set (mcs_block_device_FOUND @MCS_BLOCK_DEVICE@)
+set (mcs_libfabric_FOUND @MCS_TRANSPORT_LIBFABRIC@)
+set (mcs_share_service_FOUND @MCS_SHARE_SERVICE@)
+set (mcs_tiered_storage_FOUND @MCS_TIERED_STORAGE@)
+
+set (_mcs_feature_components
+  block_device fuse_storage libfabric share_service tiered_storage
+)
+foreach (component IN LISTS mcs_FIND_COMPONENTS)
+  if (TARGET mcs::${component})
+    set (mcs_${component}_FOUND TRUE)
+  elseif (NOT component IN_LIST _mcs_feature_components)
+    set (mcs_${component}_FOUND FALSE)
+  endif()
+endforeach()
+unset (_mcs_feature_components)
+check_required_components (mcs)

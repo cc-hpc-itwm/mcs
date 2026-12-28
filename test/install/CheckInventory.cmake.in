@@ -1,0 +1,94 @@
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+function (check_install_inventory installation)
+
+  set (expected "")
+  set (inventory "@CMAKE_CURRENT_BINARY_DIR@/inventory")
+
+  include ("${inventory}/Common.cmake")
+
+  if (@MCS_INSTALL_RUNTIME@)
+    include ("${inventory}/Runtime.cmake")
+  endif()
+
+  if (@MCS_INSTALL_SDK@)
+    if ("${CONFIGURATION}" STREQUAL "")
+      set (export_configuration noconfig)
+    else()
+      string (TOLOWER "${CONFIGURATION}" export_configuration)
+    endif()
+    include ("${inventory}/SDK.cmake")
+  endif()
+
+  set (manifest_directory "${CMAKE_CURRENT_LIST_DIR}/${CONFIGURATION}")
+  include ("${manifest_directory}/InstallInventory.cmake")
+
+  foreach (list_name IN ITEMS expected install_files install_directories)
+    set (normalized "")
+    foreach (path IN LISTS ${list_name})
+      cmake_path (NORMAL_PATH path OUTPUT_VARIABLE path)
+      list (APPEND normalized "${path}")
+    endforeach()
+    set (${list_name} "${normalized}")
+  endforeach()
+
+  set (actual "")
+  foreach (path IN LISTS install_files)
+    if (  EXISTS "${installation}/${path}"
+       OR IS_SYMLINK "${installation}/${path}"
+       )
+      list (APPEND actual "${path}")
+    endif()
+  endforeach()
+
+  foreach (directory IN LISTS install_directories)
+    file (GLOB_RECURSE paths LIST_DIRECTORIES TRUE
+      RELATIVE "${installation}" "${installation}/${directory}/*"
+    )
+    foreach (path IN LISTS paths)
+      set (absolute "${installation}/${path}")
+      if (NOT IS_DIRECTORY "${absolute}" OR IS_SYMLINK "${absolute}")
+        list (APPEND actual "${path}")
+      endif()
+    endforeach()
+  endforeach()
+  list (REMOVE_DUPLICATES actual)
+
+  set (missing "${expected}")
+  if (actual)
+    list (REMOVE_ITEM missing ${actual})
+  endif()
+  set (unexpected "${actual}")
+  list (REMOVE_ITEM unexpected ${expected})
+  if (missing OR unexpected)
+    list (SORT missing)
+    list (SORT unexpected)
+    list (JOIN missing "\n  " missing)
+    list (JOIN unexpected "\n  " unexpected)
+    message (FATAL_ERROR
+      "Installation inventory differs under ${installation}\n"
+      "Missing files:\n  ${missing}\n"
+      "Unexpected files:\n  ${unexpected}"
+    )
+  endif()
+endfunction()
+
+check_install_inventory ("${installation}")
+
+if (   NOT @MCS_INSTALL_SDK@
+   AND EXISTS "${installation}/@CMAKE_INSTALL_LIBDIR@/pkgconfig/mcs.pc"
+   )
+  message (FATAL_ERROR "Runtime-only installation contains mcs.pc")
+endif()
+
+if (NOT "@MCS_FUSE_BUNDLED@" OR NOT @MCS_INSTALL_SDK@)
+  foreach (path IN ITEMS "@CMAKE_INSTALL_INCLUDEDIR@/fuse3"
+      "@CMAKE_INSTALL_LIBDIR@/libfuse3.a"
+      "@CMAKE_INSTALL_LIBDIR@/pkgconfig/fuse3.pc"
+  )
+    if (EXISTS "${installation}/${path}")
+      message (FATAL_ERROR "Unexpected bundled SDK file: ${path}")
+    endif()
+  endforeach()
+endif()

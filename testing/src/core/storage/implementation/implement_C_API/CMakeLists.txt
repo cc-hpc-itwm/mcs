@@ -1,4 +1,4 @@
-# Copyright (C) 2025 Fraunhofer ITWM
+# Copyright (C) 2025-2026 Fraunhofer ITWM
 # License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
 
 function (mcs_testing_core_storage_implement_c_api name)
@@ -7,8 +7,7 @@ function (mcs_testing_core_storage_implement_c_api name)
     PRIVATE "${name}.cpp"
   )
   target_link_libraries (mcs_testing_core_storage_implement_c_api_${name}
-    PRIVATE mcs_core_storage_c_api
-    PRIVATE mcs_core
+    PRIVATE mcs
   )
 endfunction()
 

@@ -1,4 +1,4 @@
-# Copyright (C) 2023-2025 Fraunhofer ITWM
+# Copyright (C) 2023-2026 Fraunhofer ITWM
 # License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
 
 add_subdirectory (manage_storage_in_remote_process)
@@ -13,20 +13,15 @@ function (mcs_test_core name)
     ${name}.cpp
   )
   target_link_libraries (mcs_test_core_${name}
-    PRIVATE mcs_config
-    PRIVATE mcs_core
+    PRIVATE GTest::gtest_main
     PRIVATE mcs_testing
-    PRIVATE mcs_testing_core
     ${ARGN}
   )
   gtest_discover_tests (mcs_test_core_${name})
 endfunction()
 
 mcs_test_core (segment_create)
-mcs_test_core (share_in_the_same_process
-  PRIVATE mcs_testing_RPC
-  PRIVATE mcs_util
-)
+mcs_test_core (share_in_the_same_process)
 mcs_test_core (storage_management)
 
-add_subdirectory (bin/demo/transport/implementation/ASIO)
+add_subdirectory (bin/transport/implementation/ASIO)

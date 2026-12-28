@@ -2,12 +2,12 @@
 # License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
 
 # usage:
-#   wait max_tests command [args...]
+#   wait [--recoverable] max_tests command [args...]
 #
 # waits at most max_tests times between 0.1 and 0.9 seconds until
 # the command returns 0.
-# If the command does not return 0 after max_tests attempts
-# the function exits with 1.
+# On timeout, the default behavior is to exit with 1. With
+# --recoverable, the function returns 1 so the caller can recover.
 #
 # Examples:
 #  wait 50 test -s /some/file
@@ -16,16 +16,33 @@
 #
 function wait()
 {
-  max=${1}; shift
-  i=0
-  while ! eval "${@}"
+  local recoverable=false
+  if [[ "${1}" == "--recoverable" ]]
+  then
+    recoverable=true; shift
+  fi
+
+  local max_tests="${1}"; shift
+  local attempt=0
+
+  while ! "$@"
   do
-    sleep 0.$((1 + RANDOM % 9))
-    i=$((i+1))
-    if [ $i -gt $max ]
+    if (( attempt >= max_tests ))
     then
-      echo "wait failed: ${@}"
+      printf 'wait failed:'
+      printf ' %q' "$@"
+      printf '\n'
+
+      if [[ "${recoverable}" == true ]]
+      then
+        return 1
+      fi
+
       exit 1
     fi
+
+    sleep "0.$((1 + RANDOM % 9))"
+
+    attempt=$((attempt + 1))
   done
 }

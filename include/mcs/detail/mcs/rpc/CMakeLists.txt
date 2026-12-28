@@ -1,0 +1,50 @@
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+mcs_install_sdk_headers (FILES
+  Client.hpp
+  Concepts.hpp
+  Dispatcher.hpp
+  Provider.hpp
+  access_policy/Concurrent.hpp
+  access_policy/Exclusive.hpp
+  access_policy/Observed.hpp
+  access_policy/Sequential.hpp
+  access_policy/detail/Observed.ipp
+  detail/Buffer.hpp
+  detail/CallID.hpp
+  detail/Client.ipp
+  detail/CommandIndex.hpp
+  detail/Completion.hpp
+  detail/Dispatcher.ipp
+  detail/Provider.ipp
+  detail/ReceivedFrame.hpp
+  detail/ResultHolder.hpp
+  detail/ResultOrError.hpp
+  detail/connected_socket.hpp
+  detail/make_handshake_data.hpp
+  detail/receive_buffer_with_header.hpp
+  detail/remote_call.hpp
+  detail/client/Connection.hpp
+  detail/client/detail/Connection.ipp
+  detail/command_holder/NonOwning.hpp
+  detail/command_holder/Owning.hpp
+  detail/command_holder/detail/NonOwning.ipp
+  detail/command_holder/detail/Owning.ipp
+  detail/detail/Buffer.ipp
+  detail/detail/CallID.ipp
+  detail/detail/CommandIndex.ipp
+  detail/detail/Completion.ipp
+  detail/detail/ResultHolder.ipp
+  detail/detail/ResultOrError.ipp
+  detail/detail/connected_socket.ipp
+  detail/detail/make_handshake_data.ipp
+  detail/detail/receive_buffer_with_header.ipp
+  detail/detail/remote_call.ipp
+  detail/provider/State.hpp
+  detail/provider/detail/State.ipp
+  error/Completion.hpp
+  error/HandlerException.hpp
+  error/HandshakeFailed.hpp
+  error/internal/UnknownCommand.hpp
+)

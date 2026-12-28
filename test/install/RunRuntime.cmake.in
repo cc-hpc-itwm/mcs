@@ -1,0 +1,91 @@
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+cmake_minimum_required (VERSION 3.28)
+
+function (run)
+  execute_process (COMMAND ${ARGV}
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error
+    TIMEOUT 30
+  )
+  if (NOT result STREQUAL "0")
+    message (FATAL_ERROR "${ARGV}\n${output}\n${error}")
+  endif()
+endfunction()
+
+include ("@CMAKE_CURRENT_SOURCE_DIR@/TemporaryDirectory.cmake")
+make_temporary_directory (workspace "@CMAKE_CURRENT_BINARY_DIR@/runtime")
+set (configuration_arguments "")
+if (NOT CONFIGURATION STREQUAL "")
+  set (configuration_arguments --config "${CONFIGURATION}")
+endif()
+set (prefix [==[@CMAKE_INSTALL_PREFIX@]==])
+set (installation "${workspace}${prefix}")
+set (bin "${installation}/@CMAKE_INSTALL_BINDIR@")
+run ("@CMAKE_COMMAND@" -E env "DESTDIR=${workspace}"
+  "@CMAKE_COMMAND@" --install "@PROJECT_BINARY_DIR@"
+  ${configuration_arguments}
+)
+include ("@CMAKE_CURRENT_BINARY_DIR@/CheckInventory.cmake")
+
+set (executables "@MCS_RUNTIME_EXECUTABLES@")
+set (libraries "@MCS_RUNTIME_LIBRARIES@")
+list (TRANSFORM executables PREPEND "${installation}/")
+list (TRANSFORM libraries PREPEND "${installation}/")
+file (GET_RUNTIME_DEPENDENCIES
+  EXECUTABLES ${executables}
+  LIBRARIES ${libraries}
+  RESOLVED_DEPENDENCIES_VAR dependencies
+)
+set (producer "@PROJECT_BINARY_DIR@")
+foreach (dependency IN LISTS dependencies)
+  cmake_path (IS_PREFIX producer "${dependency}" NORMALIZE from_producer)
+  cmake_path (IS_PREFIX installation "${dependency}" NORMALIZE installed)
+  if (from_producer AND NOT installed)
+    message (FATAL_ERROR "Runtime depends on build tree: ${dependency}")
+  endif()
+endforeach()
+set (commands "")
+set (diagnostics
+  mcs_transport_asio_client
+  mcs_transport_asio_provider
+  mcs_rpc_ping_client
+  mcs_rpc_ping_provider
+)
+if (@MCS_TRANSPORT_LIBFABRIC@)
+  list (APPEND diagnostics
+    mcs_transport_libfabric_client
+    mcs_transport_libfabric_provider
+  )
+endif()
+if (@MCS_BLOCK_DEVICE@)
+  list (APPEND commands mcs_block_device_cat)
+endif()
+if (@MCS_TIERED_STORAGE@)
+  list (APPEND commands
+    mcs_tiered_storage_control
+    mcs_tiered_storage_provider_directory
+  )
+endif()
+if (@MCS_TIERED_STORAGE_PROVIDER_FUSE@)
+  list (APPEND commands mcs_tiered_storage_provider_fuse)
+endif()
+foreach (command IN LISTS commands)
+  run ("@CMAKE_COMMAND@" -E env --unset=LD_LIBRARY_PATH --unset=LD_PRELOAD
+    "${bin}/${command}" --help
+  )
+endforeach()
+foreach (diagnostic IN LISTS diagnostics)
+  run ("@CMAKE_COMMAND@" -E env --unset=LD_LIBRARY_PATH --unset=LD_PRELOAD
+    "${installation}/@CMAKE_INSTALL_LIBEXECDIR@/mcs/diagnostics/${diagnostic}"
+    --help
+  )
+endforeach()
+if (@MCS_TIERED_STORAGE@)
+  run ("@CMAKE_COMMAND@" -E env --unset=LD_LIBRARY_PATH --unset=LD_PRELOAD
+    bash "@PROJECT_SOURCE_DIR@/test/tiered_storage/DirectoryDaemon.sh"
+    "${bin}/mcs_tiered_storage_provider_directory"
+    "${bin}/mcs_tiered_storage_control"
+  )
+endif()
+file (REMOVE_RECURSE "${workspace}")

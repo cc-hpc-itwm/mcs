@@ -30,15 +30,12 @@
      parameter is not empty.
 */
 
-#ifndef MCS_CORE_TEST_STORAGE_IMPLEMENTATION_CHUNKY_H
-#define MCS_CORE_TEST_STORAGE_IMPLEMENTATION_CHUNKY_H
-
 #include <mcs/core/storage/c_api.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-void mcs_core_storage_virtual_chunky_error
+static void mcs_core_storage_virtual_chunky_error
   ( struct mcs_core_storage_channel* error_channel
   , char const* error
   )
@@ -166,7 +163,7 @@ static struct mcs_core_storage_memory_size
   return size_used;
 }
 
-struct mcs_core_storage_segment_id
+static struct mcs_core_storage_segment_id
   mcs_core_test_storage_implementation_chunky_segment_create
     ( struct mcs_core_storage_instance instance
     , struct mcs_core_storage_parameter parameter_segment_create
@@ -223,7 +220,7 @@ struct mcs_core_storage_segment_id
    be written into the memory. No segment or range information is
    stored.
 */
-void
+static void
   mcs_core_test_storage_implementation_chunky_chunk_const_description
     ( struct mcs_core_storage_instance instance
     , struct mcs_core_storage_parameter parameter_chunk_const_description
@@ -271,7 +268,7 @@ void
 /* To create a chunk state means to allocate the memory for the chunk
    and to fill it with the initial value taken from the description.
 */
-struct mcs_core_storage_chunk_const_state
+static struct mcs_core_storage_chunk_const_state
   mcs_core_test_storage_implementation_chunky_chunk_const_state
     ( struct mcs_core_storage_instance instance
     , struct mcs_core_storage_parameter chunk_const_description
@@ -364,7 +361,7 @@ struct mcs_core_storage_chunk_const_state
   return chunk_const_state;
 }
 
-void
+static void
   mcs_core_test_storage_implementation_chunky_chunk_const_state_destruct
     ( struct mcs_core_storage_instance instance
     , struct mcs_core_storage_chunk_const_state chunk_const_state
@@ -398,7 +395,7 @@ void
   chunky_state->size_used -= chunk_const_state.size;
 }
 
-struct mcs_core_storage mcs_core_storage_methods()
+struct mcs_core_storage mcs_core_storage_methods (void)
 {
   struct mcs_core_storage implementation;
 
@@ -447,5 +444,3 @@ struct mcs_core_storage mcs_core_storage_methods()
 
   return implementation;
 }
-
-#endif

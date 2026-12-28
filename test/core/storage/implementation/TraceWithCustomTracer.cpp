@@ -29,7 +29,10 @@
 #include <mcs/util/not_null.hpp>
 #include <mcs/util/type/List.hpp>
 #include <memory>
+#include <source_location>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace
@@ -162,9 +165,6 @@ namespace mcs::core
 
     auto event_sink {EventSink<Storage>{}};
 
-#define MCS_TEST_CORE_ASSERT_BACK_IS(_type...)                  \
-    SCOPED_TRACE (#_type); event_sink.assert_back_is<_type>
-
     {
       // create the storage
       auto traced_storage
@@ -178,7 +178,7 @@ namespace mcs::core
           }
         };
 
-      MCS_TEST_CORE_ASSERT_BACK_IS (storage::trace::event::Create<Storage>)
+      event_sink.assert_back_is<storage::trace::event::Create<Storage>>
         ( testing_storage.parameter_create()
         );
 
@@ -190,10 +190,10 @@ namespace mcs::core
           )
         );
 
-      MCS_TEST_CORE_ASSERT_BACK_IS (storage::trace::event::size::max::Result)
+      event_sink.assert_back_is<storage::trace::event::size::max::Result>
         ( max_size
         );
-      MCS_TEST_CORE_ASSERT_BACK_IS (storage::trace::event::size::Max<Storage>)
+      event_sink.assert_back_is<storage::trace::event::size::Max<Storage>>
         ( testing_storage.parameter_size_max()
         );
 
@@ -217,14 +217,14 @@ namespace mcs::core
           )
         };
 
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::segment::create::Result
-        )
+      event_sink.assert_back_is
+        < storage::trace::event::segment::create::Result
+        >
         ( segment_id
         );
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::segment::Create<Storage>
-        )
+      event_sink.assert_back_is
+        < storage::trace::event::segment::Create<Storage>
+        >
         ( testing_storage.parameter_segment_create()
         , memory::make_size (segment_size)
         );
@@ -238,21 +238,21 @@ namespace mcs::core
             )
         };
 
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::chunk::description::Result
+      event_sink.assert_back_is
+        < storage::trace::event::chunk::description::Result
             < Storage
             , chunk::access::Const
             >
-        )
+        >
         ( const_chunk_description
         );
 
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::chunk::Description
+      event_sink.assert_back_is
+        < storage::trace::event::chunk::Description
           < Storage
           , chunk::access::Const
           >
-        )
+        >
         ( testing_storage.parameter_chunk_description()
         , segment_id
         , range
@@ -267,21 +267,21 @@ namespace mcs::core
             )
         };
 
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::chunk::description::Result
+      event_sink.assert_back_is
+        < storage::trace::event::chunk::description::Result
           < Storage
           , chunk::access::Mutable
           >
-        )
+        >
         ( mutable_chunk_description
         );
 
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::chunk::Description
+      event_sink.assert_back_is
+        < storage::trace::event::chunk::Description
           < Storage
           , chunk::access::Mutable
           >
-        )
+        >
         ( testing_storage.parameter_chunk_description()
         , segment_id
         , range
@@ -303,14 +303,14 @@ namespace mcs::core
           )
         );
 
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::file::write::Result
-        )
+      event_sink.assert_back_is
+        < storage::trace::event::file::write::Result
+        >
         ( memory::size (range)
         );
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::file::Write<Storage>
-        )
+      event_sink.assert_back_is
+        < storage::trace::event::file::Write<Storage>
+        >
         ( testing_storage.parameter_file_write()
         , segment_id
         , memory::make_offset (0)
@@ -330,14 +330,14 @@ namespace mcs::core
           )
         );
 
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::file::read::Result
-        )
+      event_sink.assert_back_is
+        < storage::trace::event::file::read::Result
+        >
         ( memory::size (range)
         );
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::file::Read<Storage>
-        )
+      event_sink.assert_back_is
+        < storage::trace::event::file::Read<Storage>
+        >
         ( testing_storage.parameter_file_read()
         , segment_id
         , memory::make_offset (0)
@@ -354,25 +354,23 @@ namespace mcs::core
           )
         );
 
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::segment::remove::Result
-        )
+      event_sink.assert_back_is
+        < storage::trace::event::segment::remove::Result
+        >
         ( memory::make_size (segment_size)
         );
-      MCS_TEST_CORE_ASSERT_BACK_IS
-        ( storage::trace::event::segment::Remove<Storage>
-        )
+      event_sink.assert_back_is
+        < storage::trace::event::segment::Remove<Storage>
+        >
         ( testing_storage.parameter_segment_remove()
         , segment_id
         );
     }
 
-    MCS_TEST_CORE_ASSERT_BACK_IS (storage::trace::event::Destruct)();
+    event_sink.assert_back_is<storage::trace::event::Destruct>();
 
     // all events have been verified
     event_sink.assert_is_empty();
-
-#undef MCS_TEST_CORE_ASSERT_BACK_IS
   }
 }
 
@@ -398,6 +396,7 @@ namespace
                )
     auto EventSink<Storage>::assert_back_is (Args&&... args) -> void
   {
+    SCOPED_TRACE (std::source_location::current().function_name());
     ASSERT_TRUE (!_events.empty());
     ASSERT_TRUE (std::holds_alternative<Event> (_events.back()));
     ASSERT_EQ ( std::get<Event> (_events.back())

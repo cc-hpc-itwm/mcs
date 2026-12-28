@@ -1,9 +1,8 @@
-// Copyright (C) 2023-2025 Fraunhofer ITWM
+// Copyright (C) 2023-2026 Fraunhofer ITWM
 // License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
 
 #include <algorithm>
 #include <mcs/testing/core/random/memory/Range.hpp>
-#include <mcs/testing/random/value/define.hpp>
 
 namespace mcs::testing::random
 {

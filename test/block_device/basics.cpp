@@ -50,11 +50,11 @@
 #include <mcs/testing/core/storage/implementation/SHMEM.hpp>
 #include <mcs/testing/require_exception.hpp>
 #include <mcs/util/ASIO/Connectable.hpp>
-#include <mcs/util/member_AUTO.hpp>
 #include <mcs/util/type/List.hpp>
 #include <memory>
 #include <numeric>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -131,13 +131,15 @@ namespace
     TestingStorage _testing_storage;
     mcs::core::memory::Size _size;
 
-    MCS_UTIL_MEMBER_AUTO
-      ( _storage
-      , mcs::core::make_unique_storage<typename TestingStorage::Storage>
-          ( std::addressof (_used_storages)
-          , _testing_storage.parameter_create()
-          )
-      );
+    SupportedStorageImplementations::template wrap
+      < mcs::core::UniqueStorage
+      , typename TestingStorage::Storage
+      > _storage
+        { mcs::core::make_unique_storage<typename TestingStorage::Storage>
+            ( std::addressof (_used_storages)
+            , _testing_storage.parameter_create()
+            )
+        };
     static_assert
       ( std::is_same_v
         < decltype (_storage)

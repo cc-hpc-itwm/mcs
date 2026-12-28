@@ -1,0 +1,324 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+set -euo pipefail
+
+filesystem="${1}"
+control="${2}"
+temporary="$(mktemp -d /tmp/MCSTieredDaemon.XXXXXX)"
+mountpoint="${temporary}/mount"
+backing="${mountpoint}-backing"
+control_path="${temporary}/control"
+socket="${control_path}/socket"
+watchdog_identifier=""
+
+report_failure()
+{
+  printf 'Filesystem daemon check failed at line %s (%s): %s\n' \
+    "$1" "$2" "$3" >&2
+  if [[ -n "${evicted-}" ]]
+  then
+    printf 'Last eviction result:\n%s\n' "${evicted}" >&2
+  fi
+  if [[ -s "${temporary}/startup-error" ]]
+  then
+    printf 'Last startup diagnostic:\n%s\n' \
+      "$(< "${temporary}/startup-error")" >&2
+  fi
+}
+trap 'report_failure "$LINENO" "$?" "$BASH_COMMAND"' ERR
+
+cleanup()
+{
+  if [[ -n "${watchdog_identifier}" ]]
+  then
+    kill -TERM "${watchdog_identifier}" 2> /dev/null || true
+    wait "${watchdog_identifier}" 2> /dev/null || true
+  fi
+  if findmnt -rn --mountpoint "${mountpoint}" > /dev/null
+  then
+    fusermount3 -u "${mountpoint}"
+  fi
+  if [[ -d "${control_path}" ]]
+  then
+    rm -f "${socket}" "${control_path}/PID"
+    rmdir "${control_path}"
+  fi
+  rm -f "${backing}/data" "${backing}/sentinel" "${temporary}/startup-error" \
+    "${temporary}/backing-alias" "${temporary}/dangling"
+  rmdir "${mountpoint}" "${backing}" "${temporary}"
+}
+trap cleanup EXIT
+
+wait_for_control_path_removal()
+{
+  for attempt in {1..200}
+  do
+    if [[ ! -e "${control_path}" ]]
+    then
+      return
+    fi
+    sleep 0.01
+  done
+  printf 'control directory was not removed on shutdown\n' >&2
+  return 1
+}
+
+timeout -k 2 10 \
+  "${filesystem}" --content Vector \
+    --mountpoint "${mountpoint}" --backing "${backing}" \
+    --control-path "${control_path}" \
+    --mcs-backing-poll-milliseconds 17 \
+    --mcs-transfer-buffer-bytes 7 \
+    --mcs-export-worker-count 2 --mcs-export-queue-capacity 1 \
+    --mcs-import-worker-count 3 --mcs-import-queue-capacity 2
+
+# Successful startup must imply readiness without polling.
+test -S "${socket}"
+test -f "${control_path}/PID"
+process_identifier="$(< "${control_path}/PID")"
+[[ "${process_identifier}" =~ ^[1-9][0-9]*$ ]]
+kill -0 "${process_identifier}"
+[[ "/proc/${process_identifier}/exe" -ef "${filesystem}" ]]
+test "$(stat -c %a "${control_path}")" = 700
+test "$(stat -c %a "${socket}")" = 600
+mountpoint -q "${mountpoint}"
+printf 'persistent daemon data\n' > "${mountpoint}/data"
+chmod 0700 "${mountpoint}/data"
+timeout -k 2 10 \
+  "${control}" artifact produced --control-path "${control_path}" \
+    --path-persistence "${mountpoint}/data persistent"
+evicted="$(timeout -k 2 10 \
+  "${control}" artifact evict --control-path "${control_path}" \
+    --path "${mountpoint}/data" --output json)"
+grep -q '"state":"backing_only"' <<< "${evicted}"
+test ! -e "${mountpoint}/data"
+test -f "${backing}/data"
+test "$(stat -c %a "${backing}/data")" = 700
+
+printf 'temporary data\n' > "${mountpoint}/scratch"
+timeout -k 2 10 \
+  "${control}" artifact produced --control-path "${control_path}" \
+    --path-persistence "${mountpoint}/scratch temporary"
+evicted="$(timeout -k 2 10 \
+  "${control}" artifact evict --control-path "${control_path}" \
+    --path "${mountpoint}/data" --path "${mountpoint}/scratch" \
+    --output json)"
+grep -q '"state":"backing_only"' <<< "${evicted}"
+grep -q '"state":"released"' <<< "${evicted}"
+test ! -e "${mountpoint}/scratch"
+test ! -e "${backing}/scratch"
+timeout -k 2 10 \
+  "${control}" wait start --control-path "${control_path}" \
+    --path-persistence "${mountpoint}/data persistent" \
+    --timeout-milliseconds 5000
+test "$(stat -c %a "${mountpoint}/data")" = 700
+timeout -k 2 10 \
+  "${control}" service finalize --control-path "${control_path}"
+cmp "${mountpoint}/data" "${backing}/data"
+forgotten="$(timeout -k 2 10 "${control}" artifact forget \
+  --control-path "${control_path}" --path "${mountpoint}/data" \
+  --output json)"
+grep -q '"state":"released"' <<< "${forgotten}"
+test ! -e "${mountpoint}/data"
+test ! -e "${backing}/data"
+
+if timeout -k 2 10 \
+  "${filesystem}" --content Vector \
+    --mountpoint "${mountpoint}" --backing "${backing}" \
+    --control-path "${control_path}" \
+    > "${temporary}/startup-error" 2>&1
+then
+  printf 'startup unexpectedly accepted an existing control directory\n' >&2
+  exit 1
+fi
+grep -q 'already exists' "${temporary}/startup-error"
+test -S "${socket}"
+test "$(< "${control_path}/PID")" = "${process_identifier}"
+
+fusermount3 -u "${mountpoint}"
+wait_for_control_path_removal
+
+ln -s "${backing}" "${temporary}/backing-alias"
+ln -s "${temporary}/absent" "${temporary}/dangling"
+printf 'keep\n' > "${backing}/sentinel"
+while read -r local_relative backing_relative control_relative
+do
+  local_argument="${temporary}/${local_relative}"
+  backing_argument="${temporary}/${backing_relative}"
+  control_argument="${temporary}/${control_relative}"
+  before="$(find "${temporary}" ! -name startup-error -print | sort)"
+  if timeout -k 2 10 \
+    "${filesystem}" --mcs-daemon-foreground --content Vector \
+      --mountpoint "${local_argument}" --backing "${backing_argument}" \
+      --control-path "${control_argument}" > "${temporary}/startup-error" 2>&1
+  then
+    printf 'startup accepted %s / %s / %s\n' \
+      "${local_relative}" "${backing_relative}" "${control_relative}" >&2
+    exit 1
+  fi
+  if [[ "${control_relative}" = dangling/control ]]
+  then
+    expected="${temporary}/dangling"
+  else
+    expected='Directories must be pairwise disjoint:'
+  fi
+  grep -Fq -- "${expected}" "${temporary}/startup-error"
+  after="$(find "${temporary}" ! -name startup-error -print | sort)"
+  test "${after}" = "${before}"
+  test "$(< "${backing}/sentinel")" = keep
+  if mountpoint -q "${local_argument}"
+  then
+    printf 'startup left a mount at %s\n' "${local_argument}" >&2
+    exit 1
+  fi
+done <<'CASES'
+mount mount control
+mount-backing/local mount-backing control
+mount mount/new control
+mount mount-backing mount
+mount mount-backing mount-backing
+mount mount-backing mount/new/control
+mount mount-backing mount-backing/new/control
+new/local mount-backing new
+mount new/backing new
+backing-alias/local mount-backing control
+mount mount-backing dangling/control
+CASES
+
+for option in \
+  --mcs-backing-poll-milliseconds --mcs-transfer-buffer-bytes \
+  --mcs-export-worker-count --mcs-export-queue-capacity \
+  --mcs-import-worker-count --mcs-import-queue-capacity
+do
+  for value in 0 -1 invalid 1x 999999999999999999999999999999
+  do
+    if timeout -k 2 10 \
+      "${filesystem}" --content Vector \
+        --mountpoint "${mountpoint}" --backing "${backing}" \
+        --control-path "${control_path}" \
+        "${option}" "${value}" > "${temporary}/startup-error" 2>&1
+    then
+      printf 'startup accepted invalid value for %s\n' "${option}" >&2
+      exit 1
+    fi
+    case "${option}:${value}" in
+      --mcs-backing-poll-milliseconds:0| \
+      --mcs-backing-poll-milliseconds:-1)
+        expected='backing poll interval must be positive'
+        ;;
+      --mcs-transfer-buffer-bytes:0)
+        expected='transfer buffer size must be positive'
+        ;;
+      --mcs-*-worker-count:0)
+        expected='work queue thread count must be positive'
+        ;;
+      --mcs-*-queue-capacity:0)
+        expected='work queue maximum queued elements must be positive'
+        ;;
+      *)
+        expected="${option} requires a positive integer"
+        ;;
+    esac
+    if ! grep -Fq -- "${expected}" "${temporary}/startup-error"
+    then
+      printf 'unexpected diagnostic for %s=%s:\n%s\n' \
+        "${option}" "${value}" "$(< "${temporary}/startup-error")" >&2
+      exit 1
+    fi
+    test ! -e "${control_path}"
+  done
+  if timeout -k 2 10 \
+    "${filesystem}" --content Vector \
+      --mountpoint "${mountpoint}" --backing "${backing}" \
+      --control-path "${control_path}" \
+      "${option}" > "${temporary}/startup-error" 2>&1
+  then
+    printf 'startup accepted a missing value for %s\n' "${option}" >&2
+    exit 1
+  fi
+  grep -q 'missing option value' "${temporary}/startup-error"
+  if timeout -k 2 10 \
+    "${filesystem}" --content Vector \
+    --mountpoint "${mountpoint}" --backing "${backing}" \
+    --control-path "${control_path}" \
+      "${option}" 1 "${option}" 2 \
+      > "${temporary}/startup-error" 2>&1
+  then
+    printf 'startup accepted duplicate option %s\n' "${option}" >&2
+    exit 1
+  fi
+  grep -q 'duplicate option' "${temporary}/startup-error"
+  test ! -e "${control_path}"
+done
+
+if timeout -k 2 10 \
+  "${filesystem}" --content Vector \
+    --mountpoint "${mountpoint}" --backing "${backing}" \
+    --control-path "${control_path}" \
+    --mcs-unknown 1 > "${temporary}/startup-error" 2>&1
+then
+  printf 'startup accepted an unknown service option\n' >&2
+  exit 1
+fi
+grep -q 'unknown option' "${temporary}/startup-error"
+test ! -e "${control_path}"
+
+if timeout -k 2 10 \
+  "${filesystem}" --content Vector \
+    --mountpoint "${mountpoint}" --backing "${backing}" \
+    --control-path "${control_path}" \
+    '[[FUSE' --invalid-fuse-option 'FUSE]]' \
+    > "${temporary}/startup-error" 2>&1
+then
+  printf 'startup unexpectedly accepted an invalid FUSE option\n' >&2
+  exit 1
+fi
+grep -q 'startup failed' "${temporary}/startup-error"
+test ! -e "${control_path}"
+
+start_foreground()
+{
+  timeout -k 2 10 \
+    "${filesystem}" --content Vector \
+      --mountpoint "${mountpoint}" --backing "${backing}" \
+      --control-path "${control_path}" '[[FUSE' -f 'FUSE]]' &
+  watchdog_identifier="${!}"
+  while [[ ! -s "${control_path}/PID" ]] || [[ ! -S "${socket}" ]] || \
+        ! mountpoint -q "${mountpoint}"
+  do
+    if ! kill -0 "${watchdog_identifier}" 2> /dev/null
+    then
+      printf 'foreground filesystem exited before it was ready\n' >&2
+      exit 1
+    fi
+    sleep 0.01
+  done
+}
+
+start_foreground
+timeout -k 2 10 \
+  "${control}" service abort --control-path "${control_path}"
+timeout -k 2 10 fusermount3 -u "${mountpoint}"
+wait "${watchdog_identifier}"
+watchdog_identifier=""
+test ! -e "${control_path}"
+
+# Restart using the same directory, then exercise signal-driven cleanup.
+start_foreground
+process_identifier="$(< "${control_path}/PID")"
+[[ "${process_identifier}" =~ ^[1-9][0-9]*$ ]]
+kill -TERM "${process_identifier}"
+set +e
+wait "${watchdog_identifier}"
+result="${?}"
+set -e
+watchdog_identifier=""
+test "${result}" -eq "$(kill -l TERM)"
+test ! -e "${control_path}"
+if findmnt -rn --mountpoint "${mountpoint}" > /dev/null
+then
+  printf 'filesystem was not unmounted on signal-driven shutdown\n' >&2
+  exit 1
+fi

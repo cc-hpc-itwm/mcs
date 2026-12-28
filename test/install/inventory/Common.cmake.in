@@ -1,0 +1,46 @@
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+set (documents
+  core/README.md
+)
+
+if (@MCS_BLOCK_DEVICE@)
+  list (APPEND documents block_device/README.md)
+endif()
+
+if (@MCS_SHARE_SERVICE@)
+  list (APPEND documents share_service/README.md)
+endif()
+
+if (@MCS_TIERED_STORAGE@)
+  list (APPEND documents tiered_storage/README.md)
+endif()
+
+if (@MCS_TRANSPORT_LIBFABRIC@)
+  list (APPEND documents
+    core/transport/implementation/libfabric/README.md
+  )
+  list (APPEND expected
+    "@CMAKE_INSTALL_DATADIR@/licenses/mcs/libfabric/COPYING"
+  )
+endif()
+
+if (@MCS_FUSE_STORAGE@)
+  list (APPEND documents
+    fuse_storage/ARCHITECTURE.md
+    fuse_storage/bin/README.md
+    fuse_storage/bin/storage/demo/README.md
+  )
+  list (APPEND expected
+    "@CMAKE_INSTALL_DATADIR@/licenses/mcs/fuse3/LGPL2.txt"
+  )
+endif()
+
+list (TRANSFORM documents PREPEND "@CMAKE_INSTALL_DOCDIR@/")
+list (APPEND expected
+  ${documents}
+  "@CMAKE_INSTALL_DATADIR@/licenses/mcs/LICENSE"
+  "@CMAKE_INSTALL_DATADIR@/licenses/mcs/asio/LICENSE_1_0.txt"
+  "@CMAKE_INSTALL_DATADIR@/licenses/mcs/fmt/LICENSE"
+)

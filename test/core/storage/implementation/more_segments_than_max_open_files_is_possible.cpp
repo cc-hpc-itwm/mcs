@@ -78,7 +78,7 @@ namespace mcs::core
             auto const _max_open_files
               { std::min
                 ( std::min
-                  ( 512UL
+                  ( 128UL
                   , util::cast<unsigned long>
                     ( testing::syscall::getrlimit (RLIMIT_NOFILE).rlim_cur
                     )

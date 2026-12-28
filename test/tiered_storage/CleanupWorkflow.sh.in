@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+set -uo pipefail
+shopt -s nullglob
+
+workflow_root='@WORKFLOW_ROOT@'
+filesystem="${1:?}"
+result=0
+
+owns_process()
+{
+  local identifier="${1}"
+  local mountpoint="${2}"
+  local arguments=()
+  local argument
+
+  if [[ ! "${identifier}" =~ ^[1-9][0-9]*$ ]] ||
+     [[ ! "/proc/${identifier}/exe" -ef "${filesystem}" ]]
+  then
+    return 1
+  fi
+  mapfile -d '' -t arguments \
+    2> /dev/null < "/proc/${identifier}/cmdline" || return 1
+  for argument in "${arguments[@]}"
+  do
+    if [[ "${argument}" = "${mountpoint}" ]]
+    then
+      return 0
+    fi
+  done
+  return 1
+}
+
+terminate_process()
+{
+  local identifier="${1}"
+  local mountpoint="${2}"
+  local attempt
+
+  if ! owns_process "${identifier}" "${mountpoint}"
+  then
+    return
+  fi
+  kill -TERM "${identifier}" 2> /dev/null || return
+  for attempt in {1..200}
+  do
+    if ! owns_process "${identifier}" "${mountpoint}"
+    then
+      return
+    fi
+    sleep 0.01
+  done
+  if owns_process "${identifier}" "${mountpoint}"
+  then
+    kill -KILL "${identifier}" 2> /dev/null || true
+  fi
+}
+
+cleanup_mounts()
+{
+  if ! command -v fusermount3 > /dev/null 2>&1 ||
+     ! command -v findmnt > /dev/null 2>&1
+  then
+    printf 'workflow cleanup requires fusermount3 and findmnt\n' >&2
+    result=1
+    return
+  fi
+
+  local mounts
+  local mountpoint
+  if ! mounts="$(findmnt -rn -o TARGET)"
+  then
+    printf 'could not enumerate workflow mounts\n' >&2
+    result=1
+    return
+  fi
+  while IFS= read -r mountpoint
+  do
+    if [[ "${mountpoint}" = "${workflow_root}/"*/node-*/mount ]]
+    then
+      if ! fusermount3 -u "${mountpoint}" 2> /dev/null &&
+         findmnt -rn --mountpoint "${mountpoint}" > /dev/null
+      then
+        printf 'could not unmount owned workflow: %s\n' \
+          "${mountpoint}" >&2
+        result=1
+      fi
+    fi
+  done <<< "${mounts}"
+}
+
+cleanup_processes()
+{
+  local information
+  local identifier
+  local node
+  for information in "${workflow_root}/"*/node-*/run/PID
+  do
+    if [[ -f "${information}" ]]
+    then
+      identifier="$(< "${information}")"
+      node="${information%/run/PID}"
+      terminate_process "${identifier}" "${node}/mount"
+    fi
+  done
+}
+
+cleanup_processes
+cleanup_mounts
+if [[ "${result}" -eq 0 && -d "${workflow_root}" ]]
+then
+  rm -rf -- "${workflow_root}"
+fi
+
+exit "${result}"

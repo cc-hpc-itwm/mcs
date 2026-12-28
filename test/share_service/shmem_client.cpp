@@ -304,33 +304,55 @@ namespace mcs::share_service
       };
 
     auto const client_state {ClientState<Protocol> (running_provider)};
-    auto const client
-      { std::invoke
-        ( [&]() noexcept
+    auto make_client
+      { [&]() noexcept
+        {
+          if constexpr (std::is_same_v<Protocol, asio::local::stream_protocol>)
           {
-            if constexpr (std::is_same_v<Protocol, asio::local::stream_protocol>)
-            {
-              return make_shmem_local_stream_client
-                ( shmem_client::NumberOfThreads {1u}
-                , client_state.socket
-                , SIGINT
-                , SIGTERM
-                );
-            }
-            else
-            {
-              return make_shmem_tcp_client
-                ( shmem_client::NumberOfThreads {1u}
-                , typename TypeParam::ClientCtorArg{}
-                , client_state.port
-                , SIGINT
-                , SIGTERM
-                );
-            }
+            return make_shmem_local_stream_client
+              ( shmem_client::NumberOfThreads {1u}
+              , client_state.socket
+              , SIGINT
+              , SIGTERM
+              );
           }
-        )
+          else
+          {
+            return make_shmem_tcp_client
+              ( shmem_client::NumberOfThreads {1u}
+              , typename TypeParam::ClientCtorArg{}
+              , client_state.port
+              , SIGINT
+              , SIGTERM
+              );
+          }
+        }
       };
+
+    auto client {std::invoke (make_client)};
     ASSERT_TRUE (client.ok());
+
+    auto replacement_client {std::invoke (make_client)};
+    ASSERT_TRUE (replacement_client.ok());
+
+    auto const count_open_descriptors
+      { []
+        {
+          return std::ranges::distance
+            ( std::filesystem::directory_iterator {"/proc/self/fd"}
+            );
+        }
+      };
+    auto const descriptors_before_move {count_open_descriptors()};
+
+    client = std::move (replacement_client);
+
+    EXPECT_LT (count_open_descriptors(), descriptors_before_move)
+      << "Move assignment should close the old client's descriptors";
+    ASSERT_TRUE (client.ok());
+    // Intentionally verify that move assignment leaves the source empty.
+    // NOLINTNEXTLINE(bugprone-use-after-move)
+    EXPECT_FALSE (replacement_client.ok());
 
     // note: usage of the client does no depend in any way from the
     // protocol

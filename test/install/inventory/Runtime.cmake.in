@@ -1,0 +1,65 @@
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+set (commands "")
+set (diagnostics
+  mcs_transport_asio_client
+  mcs_transport_asio_provider
+  mcs_rpc_ping_client
+  mcs_rpc_ping_provider
+)
+
+if (@MCS_BLOCK_DEVICE@)
+  list (APPEND commands
+    mcs_block_device_block_size
+    mcs_block_device_blocks
+    mcs_block_device_cat
+    mcs_block_device_meta_data_provider
+    mcs_block_device_number_of_blocks
+    mcs_block_device_remove
+    mcs_block_device_storage_provider
+    mcs_block_device_write
+  )
+endif()
+
+if (@MCS_SHARE_SERVICE@)
+  list (APPEND commands
+    mcs_share_service_cat
+    mcs_share_service_create
+    mcs_share_service_provider
+    mcs_share_service_remove
+    mcs_share_service_tcp_provider
+    mcs_share_service_write
+  )
+endif()
+
+if (@MCS_TIERED_STORAGE@)
+  list (APPEND commands
+    mcs_tiered_storage_control
+    mcs_tiered_storage_provider_directory
+  )
+endif()
+
+if (@MCS_TRANSPORT_LIBFABRIC@)
+  list (APPEND diagnostics
+    mcs_transport_libfabric_client
+    mcs_transport_libfabric_provider
+  )
+endif()
+
+if (@MCS_FUSE_STORAGE@)
+  list (APPEND commands
+    mcs_fuse_fs
+    mcs_fuse_storage_fs_distribution
+  )
+  if (@MCS_TIERED_STORAGE_PROVIDER_FUSE@)
+    list (APPEND commands mcs_tiered_storage_provider_fuse)
+  endif()
+endif()
+
+list (TRANSFORM commands PREPEND "@CMAKE_INSTALL_BINDIR@/")
+list (TRANSFORM diagnostics
+  PREPEND "@CMAKE_INSTALL_LIBEXECDIR@/mcs/diagnostics/"
+)
+list (APPEND expected ${commands})
+list (APPEND expected ${diagnostics})

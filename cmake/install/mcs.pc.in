@@ -1,0 +1,15 @@
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+prefix=@MCS_PC_PREFIX@
+libdir=@MCS_PC_LIBDIR@
+includedir=@MCS_PC_INCLUDEDIR@
+mcs_cxx_standard=@MCS_CXX_STANDARD@
+mcs_includes=-I${includedir} -I${includedir}/mcs/detail
+
+Name: mcs
+Description: Memory Centric Storage
+Version: @PROJECT_VERSION@
+Requires: @MCS_PC_REQUIRES@
+Libs: -L${libdir} -lmcs @MCS_PC_LIBS@
+Cflags: ${mcs_includes} @MCS_PC_CFLAGS@

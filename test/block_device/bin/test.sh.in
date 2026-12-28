@@ -176,12 +176,29 @@ start_storage_provider                                                \
   "SHMEM (Prefix \"${MCS_TEST_BLOCK_DEVICE_BIN_META_DATA_PROVIDER_PREFIX}\", $(make_size 7))"
 
 #######################################################################
+
+function make_local_stream_socket_path()
+{
+  local type=${1:?}; shift
+
+  echo -n "${TMP_DIRECTORY}/${type}.EP"
+}
+
+function local_endpoint()
+{
+  local type=${1:?}; shift
+  local socket_path
+  socket_path=$(make_local_stream_socket_path "${type}")
+
+  echo -n "local::stream_protocol(\"${socket_path}\")"
+}
+
 #                Heap      Files     SHMEM
 # tcp            [0..3)    [3..8)    [8..15)
 # local-stream   [15..26)
 
 MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG="local-stream-Heap.${MCS_TEST_BLOCK_DEVICE_UNIQUE_ID}"
-MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_ENDPOINT="local::stream_protocol(\"${TMP_DIRECTORY}/${MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG}.EP\")"
+MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_ENDPOINT="$(local_endpoint Heap)"
 
 start_storage_provider                                                \
   "${MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG}"                 \
@@ -195,7 +212,7 @@ start_storage_provider                                                \
 # local-stream   [15..26)  [26..39)
 
 MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG="local-stream-Files.${MCS_TEST_BLOCK_DEVICE_UNIQUE_ID}"
-MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_ENDPOINT="local::stream_protocol(\"${TMP_DIRECTORY}/${MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG}.EP\")"
+MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_ENDPOINT="$(local_endpoint Files)"
 MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_PREFIX="${TMP_DIRECTORY}/${MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG}.DATA"
 mkdir -p ${MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_PREFIX}
 
@@ -211,7 +228,7 @@ start_storage_provider                                                \
 # local-stream   [15..26)  [26..39)  [39..56)
 
 MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG="local-stream-SHMEM.${MCS_TEST_BLOCK_DEVICE_UNIQUE_ID}"
-MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_ENDPOINT="local::stream_protocol(\"${TMP_DIRECTORY}/${MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG}.EP\")"
+MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_ENDPOINT="$(local_endpoint SHMEM)"
 MCS_TEST_BLOCK_DEVICE_BIN_META_DATA_PROVIDER_PREFIX="mcs_test_block_device_bin_storage_provider.${MCS_TEST_BLOCK_DEVICE_BIN_STORAGE_PROVIDER_TAG}"
 find /dev/shm/ 2>/dev/null                                            \
      -name "*${MCS_TEST_BLOCK_DEVICE_BIN_META_DATA_PROVIDER_PREFIX}*" \
@@ -268,7 +285,7 @@ function make_local_stream_storage()
   local begin=${1:?}; shift
   local end=${1:?}; shift
 
-  echo -n "mcs::block_device::Storage (local::stream_protocol (\"${TMP_DIRECTORY}/local-stream-${type}.${MCS_TEST_BLOCK_DEVICE_UNIQUE_ID}.EP\"), bi_0, Parameter [], sg_0, [of_$((begin * MCS_TEST_BLOCK_DEVICE_BIN_TEST_BLOCK_SIZE))..of_$((end * MCS_TEST_BLOCK_DEVICE_BIN_TEST_BLOCK_SIZE))))"
+  echo -n "mcs::block_device::Storage (local::stream_protocol (\"${TMP_DIRECTORY}/${type}.EP\"), bi_0, Parameter [], sg_0, [of_$((begin * MCS_TEST_BLOCK_DEVICE_BIN_TEST_BLOCK_SIZE))..of_$((end * MCS_TEST_BLOCK_DEVICE_BIN_TEST_BLOCK_SIZE))))"
 }
 
 expect_output "[$(make_local_stream_storage Files 4 5)]"              \

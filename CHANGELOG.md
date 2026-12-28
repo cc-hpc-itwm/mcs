@@ -1,3 +1,71 @@
+# v0.10
+
+## Feature
+
+- FUSE builds use an exact system libfuse when available or fetch and
+  build it with Meson and Ninja. `MCS_LIBFUSE_PROVIDER` can require
+  either provider.
+- Added the `tiered_storage` for applications managed 2-tier storage.
+
+## API
+
+- Added `mcs::util::are_pairwise_disjoint` to check that no filesystem
+  path equals or contains another after resolving symlinks.
+- Requires CMake 3.28 or newer.
+- Removed `_bin` from executable target names and installed command names.
+- Renamed transport benchmark and RPC ping executables to describe their
+  roles.
+- `MCS_INSTALL_RUNTIME` and `MCS_INSTALL_SDK` replace `MCS_INSTALL`.
+  Both default to `ON` and can be disabled independently.
+- Compiler workaround macros no longer come from `mcs/config.hpp`.
+  Include the individual headers under `mcs/config/gcc/` or
+  `mcs/config/clang/`.
+- `command_line::Parsed::value_or (option_name, parser,
+  default_value)` has been added. If the option is present, then
+  parser is called, otherwise the default value is returned.
+- `command_line::Parsed::embedded` returns an `arguments::View`,
+  borrowing its pointer array from the parsed result and its strings
+  from the input.
+- Removed `mcs::util::TaggedRange`.
+- Removed `mcs/has_renameat2.hpp` and `MCS_CONFIG_HAS_RENAMEAT2`.
+- Removed `MCS_UTIL_REQUIRE_SEMI()`.
+
+## Cleanup and Fixes
+
+- RPC multi-client dispatch rechecks throttling after collecting completed
+  calls, preventing an extra call after the collector requests a stop.
+- `mcs::util::RangesIterator` skips empty ranges and compares positions
+  within a range correctly.
+- Range-based RPC command generators propagate exceptions from range
+  operations instead of terminating.
+- Exceptions in observed RPC access-policy callbacks now produce a
+  diagnostic before termination.
+- Allocating error constructors are no longer incorrectly `noexcept`,
+  so allocation failures can propagate. RPC multi-client error
+  aggregation also moves the collected errors instead of copying them.
+- File-close diagnostics avoid copying the path. Block-device offset
+  release and file and C API storage cleanup report failures before
+  terminating.
+- SHMEM client move assignment releases the destination's previous
+  resources and leaves the object unchanged on self-move.
+- `mcs_share_service_tcp_provider` preserves the original failure exit status even when cleanup succeeds.
+
+## Implementation
+
+- Removed `MCS_FUSE_STATE_CONTAINER` and
+  `MCS_FUSE_INODE_DIRECTORY_CONTAINER`. FUSE always uses unordered
+  containers.
+
+## Meta
+
+- Add support for Alma Linux 10
+- Add support for Alpine Linux 3.25
+- Drop support for Alpine Linux 3.22 and 3.23
+- Drop support for Ubuntu 22.04
+- Drop support for Rocky Linux 9 and 10
+- Drop support for Oracle Linux 10
+- Drop libfabric CI coverage on Alpine Linux
+
 # v0.9
 
 ## Feature
@@ -127,13 +195,29 @@
 
 ## Feature
 
-- Add FUSE presentation layer for MCS storage. Present MCS storage content as a POSIX filesystem using libfuse3. Depends on [libfuse3](https://github.com/libfuse/libfuse) version 3.18.1 or later and is enabled by `-DMCS_FUSE=ON`. The kernel must support FUSE and have the fuse module loaded. See [fuse/bin/storage/README.md](fuse/bin/storage/README.md) for usage details and [fuse/include/mcs/fuse/ARCHITECTURE.md](fuse/include/mcs/fuse/ARCHITECTURE.md) for architecture documentation.
+- Add FUSE presentation layer for MCS storage. Present MCS storage content
+  as a POSIX filesystem using libfuse3. Depends on
+  [libfuse3](https://github.com/libfuse/libfuse) version 3.18.1 or later and
+  is enabled by `-DMCS_FUSE=ON`. The kernel must support FUSE and have the
+  fuse module loaded. See [fuse/bin/storage/README.md][v0.8-storage] for
+  usage details and [fuse/include/mcs/fuse/ARCHITECTURE.md][fuse-architecture]
+  for architecture documentation.
+
+[v0.8-storage]:
+  https://github.com/cc-hpc-itwm/mcs/blob/v0.8/fuse/bin/storage/README.md
+[fuse-architecture]: share/doc/mcs/fuse/ARCHITECTURE.md
 
 # v0.7
 
 ## Feature
 
-- Add support for libfabric in the transport layer. Depends on [libfabric](https://github.com/ofiwg/libfabric) and is enabled by `-DMCS_TRANSPORT_LIBFABRIC=ON`. See [libfabric/README.d](core/include/mcs/core/transport/implementation/libfabric/README.md) for more details.
+- Add support for libfabric in the transport layer. Depends on
+  [libfabric](https://github.com/ofiwg/libfabric) and is enabled by
+  `-DMCS_TRANSPORT_LIBFABRIC=ON`. See [libfabric/README.d][libfabric-doc]
+  for more details.
+
+[libfabric-doc]:
+  share/doc/mcs/core/transport/implementation/libfabric/README.md
 
 # v0.6
 

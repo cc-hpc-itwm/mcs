@@ -1,0 +1,258 @@
+# Copyright (C) 2026 Fraunhofer ITWM
+# License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
+
+cmake_minimum_required (VERSION 3.28)
+
+function (run)
+  execute_process (COMMAND ${ARGV}
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error
+  )
+  if (NOT result STREQUAL "0")
+    message (FATAL_ERROR "${ARGV}\n${output}\n${error}")
+  endif()
+endfunction()
+
+include ("@CMAKE_CURRENT_SOURCE_DIR@/TemporaryDirectory.cmake")
+make_temporary_directory (workspace "@CMAKE_CURRENT_BINARY_DIR@/consumer")
+set (configuration_arguments "")
+set (test_configuration_arguments "")
+if (NOT CONFIGURATION STREQUAL "")
+  set (configuration_arguments --config "${CONFIGURATION}")
+  set (test_configuration_arguments -C "${CONFIGURATION}")
+endif()
+
+set (install "@CMAKE_COMMAND@" --install "@PROJECT_BINARY_DIR@"
+  ${configuration_arguments}
+)
+function (check_rejected_install expected)
+  execute_process (
+    COMMAND "@CMAKE_COMMAND@" -E env "DESTDIR=${workspace}/rejected"
+      ${install} ${ARGN}
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error
+  )
+  string (FIND "${error}" "${expected}" position)
+  if (result STREQUAL "0" OR position EQUAL -1)
+    message (FATAL_ERROR "Expected '${expected}':\n${output}\n${error}")
+  endif()
+  if (EXISTS "${workspace}/rejected")
+    message (FATAL_ERROR "Installation wrote files before failing: ${ARGN}")
+  endif()
+endfunction()
+
+check_rejected_install ("Component-specific installations are not supported"
+  --component mcs_sdk
+)
+check_rejected_install ("Installation prefix overrides are not supported"
+  --prefix "${workspace}/override"
+)
+
+set (staging "${workspace}/staging")
+set (prefix [==[@CMAKE_INSTALL_PREFIX@]==])
+set (installation "${staging}${prefix}")
+run ("@CMAKE_COMMAND@" -E env "DESTDIR=${staging}" ${install})
+if (EXISTS "${installation}/@CMAKE_INSTALL_INCLUDEDIR@/detail")
+  message (FATAL_ERROR "Support headers must be installed below mcs/detail")
+endif()
+include ("@CMAKE_CURRENT_BINARY_DIR@/CheckInventory.cmake")
+
+run ("@CMAKE_COMMAND@" -E compare_files "@PROJECT_BINARY_DIR@/mcs.pc"
+  "${installation}/@CMAKE_INSTALL_LIBDIR@/pkgconfig/mcs.pc"
+)
+
+set (pkg_config_path
+  "${installation}/@CMAKE_INSTALL_LIBDIR@/pkgconfig"
+  "${installation}/@FMT_PKGCONFIG_DIR@"
+)
+list (JOIN pkg_config_path ":" pkg_config_path)
+string (APPEND pkg_config_path ":$ENV{PKG_CONFIG_PATH}")
+set (pkg_config
+  "@CMAKE_COMMAND@" -E env
+  "PKG_CONFIG_PATH=${pkg_config_path}"
+  PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1 PKG_CONFIG_ALLOW_SYSTEM_LIBS=1
+  "@MCS_TEST_PKG_CONFIG@" --dont-define-prefix
+)
+foreach (kind IN ITEMS cflags libs print-requires)
+  execute_process (COMMAND ${pkg_config} "--${kind}" mcs
+    RESULT_VARIABLE result OUTPUT_VARIABLE "pkg_${kind}"
+    ERROR_VARIABLE error OUTPUT_STRIP_TRAILING_WHITESPACE
+  )
+  if (NOT result STREQUAL "0")
+    message (FATAL_ERROR "Cannot query mcs ${kind}: ${error}")
+  endif()
+endforeach()
+foreach (dependency IN ITEMS fmt fuse3 libfabric)
+  if (dependency STREQUAL "fmt")
+    set (enabled TRUE)
+  elseif (dependency STREQUAL "fuse3")
+    set (enabled @MCS_FUSE_STORAGE@)
+  else()
+    set (enabled @MCS_TRANSPORT_LIBFABRIC@)
+  endif()
+  string (REGEX MATCH "(^|\n)${dependency}([ \t\n]|$)"
+    found "${pkg_print-requires}"
+  )
+  if (enabled AND NOT found)
+    message (FATAL_ERROR "Missing pkg-config dependency: ${dependency}")
+  elseif (NOT enabled AND found)
+    message (FATAL_ERROR "Unexpected pkg-config dependency: ${dependency}")
+  endif()
+endforeach()
+if (@MCS_FUSE_BUNDLED@)
+  set (bundled_pkgconfig "${installation}/@CMAKE_INSTALL_LIBDIR@/pkgconfig")
+  execute_process (COMMAND ${pkg_config} --variable=pcfiledir fuse3
+    RESULT_VARIABLE result OUTPUT_VARIABLE directory ERROR_VARIABLE error
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+  )
+  if (NOT result STREQUAL "0" OR NOT directory STREQUAL bundled_pkgconfig)
+    message (FATAL_ERROR
+      "Expected bundled fuse3.pc, got '${directory}': ${error}"
+    )
+  endif()
+endif()
+execute_process (COMMAND ${pkg_config} --variable=mcs_cxx_standard mcs
+  RESULT_VARIABLE result OUTPUT_VARIABLE standard ERROR_VARIABLE error
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if (NOT result STREQUAL "0" OR NOT standard STREQUAL "@MCS_CXX_STANDARD@")
+  message (FATAL_ERROR "Unexpected pkg-config C++ standard: ${standard}")
+endif()
+# Stage SDK search paths, leaving external dependency paths untouched.
+foreach (kind IN ITEMS cflags libs)
+  separate_arguments (flags UNIX_COMMAND "${pkg_${kind}}")
+  set (pkg_${kind} "")
+  foreach (flag IN LISTS flags)
+    if (flag MATCHES "^(-[IL])(/.*)$")
+      if (IS_DIRECTORY "${staging}${CMAKE_MATCH_2}")
+        set (flag "${CMAKE_MATCH_1}${staging}${CMAKE_MATCH_2}")
+      endif()
+    endif()
+    list (APPEND pkg_${kind} "${flag}")
+  endforeach()
+endforeach()
+set (pkg_consumers basic)
+if (@MCS_FUSE_STORAGE@)
+  list (APPEND pkg_consumers fuse_storage)
+endif()
+if (@MCS_TRANSPORT_LIBFABRIC@)
+  list (APPEND pkg_consumers fabric)
+endif()
+foreach (consumer IN LISTS pkg_consumers)
+  run ("@CMAKE_CXX_COMPILER@" "-std=c++@MCS_CXX_STANDARD@"
+    ${pkg_cflags} "@CMAKE_CURRENT_SOURCE_DIR@/consumer/${consumer}.cpp"
+    -o "${workspace}/pkg-${consumer}" ${pkg_libs}
+  )
+  run ("${workspace}/pkg-${consumer}")
+endforeach()
+run ("@CMAKE_C_COMPILER@" ${pkg_cflags}
+  -c "@CMAKE_CURRENT_SOURCE_DIR@/c_consumer/c_api.c"
+  -o "${workspace}/pkg-c-api.o"
+)
+file (MAKE_DIRECTORY "${workspace}/wrong-pkgconfig")
+file (WRITE "${workspace}/wrong-pkgconfig/fmt.pc"
+  "Name: fmt\nDescription: incompatible fmt\nVersion: 0.0\n"
+)
+execute_process (COMMAND "@CMAKE_COMMAND@" -E env
+  "PKG_CONFIG_PATH=${workspace}/wrong-pkgconfig:${pkg_config_path}"
+  "@MCS_TEST_PKG_CONFIG@" --dont-define-prefix --print-errors --exists mcs
+  RESULT_VARIABLE result ERROR_VARIABLE error
+)
+if (result STREQUAL "0")
+  message (FATAL_ERROR "pkg-config accepted an incompatible fmt")
+endif()
+if (NOT error MATCHES "fmt")
+  message (FATAL_ERROR "Unexpected pkg-config failure: ${error}")
+endif()
+
+file (COPY "@CMAKE_CURRENT_SOURCE_DIR@/consumer/"
+  DESTINATION "${workspace}/source"
+)
+file (COPY "@CMAKE_CURRENT_SOURCE_DIR@/c_consumer/"
+  DESTINATION "${workspace}/c-source"
+)
+
+file (GLOB_RECURSE exports "${installation}/*/cmake/mcs/*.cmake")
+foreach (export IN LISTS exports)
+  file (READ "${export}" content)
+  foreach (forbidden IN ITEMS "@PROJECT_SOURCE_DIR@" "@PROJECT_BINARY_DIR@")
+    string (FIND "${content}" "${forbidden}" position)
+    if (NOT position EQUAL -1)
+      message (FATAL_ERROR "Build/source path leaked into ${export}")
+    endif()
+  endforeach()
+endforeach()
+
+set (package_arguments "")
+if (NOT "@CMAKE_INSTALL_LIBDIR@" MATCHES "^(lib|lib64)$")
+  set (package_arguments
+    "-Dmcs_DIR=${installation}/@CMAKE_INSTALL_LIBDIR@/cmake/mcs"
+    "-Dfmt_DIR=${installation}/@FMT_CMAKE_DIR@"
+  )
+endif()
+set (arguments
+  -S "${workspace}/source" -B "${workspace}/build"
+  -G "@CMAKE_GENERATOR@"
+  "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@"
+  "-DCMAKE_BUILD_TYPE=${CONFIGURATION}"
+  "-DCMAKE_PREFIX_PATH=${installation}"
+  "-DMCS_EXPECTED_VERSION=@PROJECT_VERSION@"
+  "-DMCS_EXPECTED_CXX_STANDARD=@MCS_CXX_STANDARD@"
+  "-DMCS_EXPECT_FUSE_STORAGE=@MCS_FUSE_STORAGE@"
+  "-DMCS_EXPECT_LIBFABRIC=@MCS_TRANSPORT_LIBFABRIC@"
+  "-DMCS_EXPECT_BLOCK_DEVICE=@MCS_BLOCK_DEVICE@"
+  "-DMCS_EXPECT_SHARE_SERVICE=@MCS_SHARE_SERVICE@"
+  "-DMCS_EXPECT_TIERED_STORAGE=@MCS_TIERED_STORAGE@"
+  -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
+  -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
+  ${package_arguments}
+)
+run ("@CMAKE_COMMAND@" ${arguments})
+run ("@CMAKE_COMMAND@" --build "${workspace}/build"
+  ${configuration_arguments} --parallel 2
+)
+run ("@CMAKE_CTEST_COMMAND@" --test-dir "${workspace}/build"
+  ${test_configuration_arguments} --output-on-failure
+)
+run ("@CMAKE_COMMAND@"
+  -S "${workspace}/c-source" -B "${workspace}/c-build"
+  -G "@CMAKE_GENERATOR@"
+  "-DCMAKE_C_COMPILER=@CMAKE_C_COMPILER@"
+  "-DCMAKE_PREFIX_PATH=${installation}"
+  -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
+  -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
+  ${package_arguments}
+)
+run ("@CMAKE_COMMAND@" --build "${workspace}/c-build"
+  ${configuration_arguments} --parallel 2
+)
+run ("@CMAKE_COMMAND@" ${arguments}
+  -B "${workspace}/missing-dependency"
+  -DMCS_EXPECT_MISSING_DEPENDENCY=fmt
+  -DCMAKE_DISABLE_FIND_PACKAGE_fmt=ON
+)
+set (versioned_dependencies "")
+if (@MCS_TRANSPORT_LIBFABRIC@)
+  list (APPEND versioned_dependencies libfabric)
+  set (version_libfabric "@LIBFABRIC_VERSION@")
+endif()
+if (@MCS_FUSE_STORAGE@ AND NOT "@MCS_FUSE_BUNDLED@")
+  list (APPEND versioned_dependencies fuse3)
+  set (version_fuse3 "@MCS_FUSE_VERSION@")
+endif()
+foreach (dependency IN LISTS versioned_dependencies)
+  set (version "${version_${dependency}}")
+  set (fixture "${workspace}/wrong-${dependency}")
+  file (WRITE "${fixture}/pkgconfig/${dependency}.pc"
+    "Name: ${dependency}
+Description: SDK version mismatch test
+Version: ${version}.999
+"
+  )
+  set (reason "MCS requires ${dependency}=${version}")
+  run ("@CMAKE_COMMAND@" -E env
+    "PKG_CONFIG_PATH=${fixture}/pkgconfig:$ENV{PKG_CONFIG_PATH}"
+    "@CMAKE_COMMAND@" ${arguments} -B "${fixture}/build"
+    "-DMCS_EXPECT_MISSING_DEPENDENCY=${dependency}"
+    "-DMCS_EXPECT_DEPENDENCY_ERROR=${reason}"
+  )
+endforeach()
+file (REMOVE_RECURSE "${workspace}")

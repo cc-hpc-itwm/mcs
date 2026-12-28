@@ -19,19 +19,20 @@ Requirements:
 
 - Linux operating system
 - [git](https://git-scm.com/)
-- [cmake](https://cmake.org/), version 3.24 or higher
+- [cmake](https://cmake.org/), version 3.28 or higher
 - a c++20 compiler
   * tested: [gcc](https://gcc.gnu.org/) versions 11, 12, 13, 14, 15, 16
   * tested: [clang](https://clang.llvm.org/) versions 20, 21, 22, 23
-  * tested: [Intel oneAPI](https://www.intel.com/content/www/us/en/developer/tools/oneapi/overview.html) version 2026.2
+  * tested: [Intel oneAPI](https://www.intel.com/content/www/us/en/developer/tools/oneapi/overview.html) version 2026.3.0
+- POSIX threads (detected by CMake)
 
 MCS is tested on
 
-- [Alpine Linux](https://alpinelinux.org/) versions 3.22.8, 3.23.8, 3.24.4
+- [AlmaLinux](https://almalinux.org/) version 10
+- [Alpine Linux](https://alpinelinux.org/) versions 3.24.4 and 3.25.1
 - [archlinux](https://archlinux.org/)
 - [Oracle Linux](https://www.oracle.com/linux/) version 9
-- [Rocky Linux](https://rockylinux.org/) version 9
-- [Ubuntu](https://ubuntu.com/) versions 22.04, 24.04, 26.04
+- [Ubuntu](https://ubuntu.com/) versions 24.04 and 26.04
 
 How to install:
 ---------------
@@ -51,47 +52,123 @@ Please note that the configure step will retrieve the source dependencies:
 Options:
 --------
 
-## Support libfabric for data transport:
+## Option: Support libfabric for data transport:
 
 - `MCS_TRANSPORT_LIBFABRIC`: ON, OFF
 - Default: `-DMCS_TRANSPORT_LIBFABRIC=OFF`
-- Additional source dependency:
-  * [libfabric](https://github.com/ofiwg/libfabric)
+- Additional dependency:
+  * [libfabric](https://github.com/ofiwg/libfabric) minimum version 1.11.0
 
-## The FUSE presentation
+## Option: The FUSE presentation
 
 Present MCS storage content as a filesystem.
 
 - `MCS_FUSE`: ON, OFF
 - Default: `MCS_FUSE=OFF`
-- Additional source dependency:
+- Additional dependency:
   * [libfuse3](https://github.com/libfuse/libfuse) version 3.18.3
 - Additional runtime dependency:
   * The kernel must support fuse, the fuse-kernel module must be
-    installed and inserted.
+    installed and inserted, access to `/dev/fuse`.
+  * `fusermount3` for unprivileged mounting and unmounting.
 
-## The C++ standard version:
+- `MCS_LIBFUSE_PROVIDER` selects [libfuse3](https://github.com/libfuse/libfuse)
+  * `AUTO` (default): Use the exact version if pkg-config finds it. Otherwise, fetch and build libfuse.
+  * `SYSTEM`: Require the exact version through pkg-config. Set `PKG_CONFIG_PATH` if it is installed outside the default search paths.
+  * `BUNDLED`: Always fetch and build libfuse. Used for reproducible builds that should not depend on the host's libfuse installation.
+     - Additional dependency:
+       * [meson](https://mesonbuild.com/) version 0.60 or newer
+       * [ninja](https://ninja-build.org/) version 1.8.2 or newer
+
+## Option: Block device:
+
+Build the block-device library and command-line tools.
+
+- `MCS_BLOCK_DEVICE`: ON, OFF
+- Default: `-DMCS_BLOCK_DEVICE=ON`
+
+## Option: Share service:
+
+Build the share-service library and command-line tools.
+
+- `MCS_SHARE_SERVICE`: ON, OFF
+- Default: `-DMCS_SHARE_SERVICE=ON`
+
+## Option: Tiered storage:
+
+Build the tiered-storage library, `mcs_tiered_storage_provider_directory`,
+and the control tool.
+
+- `MCS_TIERED_STORAGE`: ON, OFF
+- Default: `-DMCS_TIERED_STORAGE=ON`
+
+## Option: Tiered-storage FUSE provider:
+
+Build the optional `mcs_tiered_storage_provider_fuse` executable.
+
+- `MCS_TIERED_STORAGE_PROVIDER_FUSE`: ON, OFF
+- Default: `-DMCS_TIERED_STORAGE_PROVIDER_FUSE=OFF`
+- Requires `MCS_TIERED_STORAGE=ON` and `MCS_FUSE=ON`.
+
+## Option: Runtime Installation:
+
+Installs the command-line tools.
+
+- `MCS_INSTALL_RUNTIME`: ON, OFF
+- Default: `-DMCS_INSTALL_RUNTIME=ON`
+
+## Option: SDK Installation:
+
+Installs the MCS headers, library, and CMake package, including bundled dependencies.
+
+- `MCS_INSTALL_SDK`: ON, OFF
+- Default: `-DMCS_INSTALL_SDK=ON`
+
+Configure the desired installation with these options, then run `cmake --install <build-dir>`.
+
+Clients use the SDK in their CMake projects via `-DCMAKE_PREFIX_PATH=<installation-prefix>` in conjunction with
+
+```cmake
+find_package (mcs CONFIG REQUIRED)
+add_executable (application application.cpp)
+target_link_libraries (application PRIVATE mcs::mcs)
+```
+
+Non-CMake clients can use the installed `mcs.pc` with pkg-config. Set
+`PKG_CONFIG_PATH` to the installation's pkg-config directory, then use
+`pkg-config --cflags --libs mcs` to obtain compiler and linker flags.
+The required C++ standard is available with
+`pkg-config --variable=mcs_cxx_standard mcs`.
+
+## Option: The C++ standard version:
 
 - `MCS_CXX_STANDARD`: 20, 23, 26.
 - Default: `-DMCS_CXX_STANDARD=20`
 
-## Enable testing:
+## Option: Enable testing:
 
 - `MCS_TEST`: ON, OFF
 - Default: `-DMCS_TEST=OFF`
 - Additional source dependency:
-  * [gtest](https://github.com/google/googletest.git)
+  * [gtest](https://github.com/google/googletest.git) version 1.18.0
+
+Test helpers are built into the internal static library `mcs_testing`.
+Each component adds its sources from its own `CMakeLists.txt` under
+[`testing/src`](testing/src). Standalone test tools and runtime-loaded
+fixtures remain separate targets. GoogleTest executables link
+`GTest::gtest_main` themselves; it is not part of `mcs_testing`.
 
 Components details:
 ===================
 
 Please see the individual README files for details about the components.
 
-- [fuse/bin/README.md](fuse/bin/README.md)
-- [core/README.md](core/README.md)
-- [share_service/README.md](share_service/README.md)
-- [block_device/README.md](block_device/README.md)
-- [core/transport/implementation/libfabric/README.md](core/include/mcs/core/transport/implementation/libfabric/README.md)
+- [fuse/bin/README.md](share/doc/mcs/fuse/bin/README.md)
+- [core/README.md](share/doc/mcs/core/README.md)
+- [share_service/README.md](share/doc/mcs/share_service/README.md)
+- [block_device/README.md](share/doc/mcs/block_device/README.md)
+- [tiered_storage/README.md](share/doc/mcs/tiered_storage/README.md)
+- [libfabric](share/doc/mcs/core/transport/implementation/libfabric/README.md)
 
 Background: Summary:
 ====================

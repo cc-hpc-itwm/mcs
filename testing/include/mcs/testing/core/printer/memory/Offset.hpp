@@ -1,12 +1,12 @@
-// Copyright (C) 2023-2025 Fraunhofer ITWM
+// Copyright (C) 2023-2026 Fraunhofer ITWM
 // License: https://raw.githubusercontent.com/cc-hpc-itwm/mcs/main/LICENSE
 
 #pragma once
 
+#include <iosfwd>
 #include <mcs/core/memory/Offset.hpp>
-#include <mcs/testing/printer/declare.hpp>
 
 namespace mcs::core::memory
 {
-  MCS_TESTING_PRINTER_DECLARE (Offset);
+  auto PrintTo (Offset const&, std::ostream*) -> void;
 }
